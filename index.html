@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Power Grid Fragility — Blackout Vulnerability Index</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- MapLibre GL JS (open-source, no token required) -->
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+
+  <!-- Fuse.js for fuzzy search -->
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+</head>
+<body>
+
+<!-- ══════════════ HEADER ══════════════ -->
+<header>
+  <div class="header-inner">
+    <div class="header-title">
+      <span class="header-icon">⚡</span>
+      <div>
+        <h1>Power Grid Fragility</h1>
+        <p class="header-sub">National Blackout Vulnerability Index — 3,144 US Counties</p>
+      </div>
+    </div>
+    <nav class="header-nav">
+      <button class="nav-btn active" data-view="map">National Map</button>
+      <button class="nav-btn" data-view="texas">Texas Deep Dive</button>
+      <button class="nav-btn" data-view="rankings">Top 100</button>
+    </nav>
+  </div>
+</header>
+
+<!-- ══════════════ MAIN ══════════════ -->
+<main>
+
+  <!-- ── MAP VIEW ── -->
+  <section id="view-map" class="view active">
+    <div class="map-layout">
+
+      <!-- Left panel -->
+      <aside class="side-panel">
+        <div class="panel-section">
+          <label class="panel-label">Search County</label>
+          <div class="search-wrap">
+            <input id="county-search" type="text" placeholder="e.g. Harris County, TX" autocomplete="off" />
+            <div id="search-results" class="search-dropdown"></div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <label class="panel-label">BVI Layer</label>
+          <div class="layer-btns">
+            <button class="layer-btn active" data-layer="bvi">Overall BVI</button>
+            <button class="layer-btn" data-layer="grid">Grid Score</button>
+            <button class="layer-btn" data-layer="hazard">Hazard Score</button>
+            <button class="layer-btn" data-layer="elderly">Elderly %</button>
+            <button class="layer-btn" data-layer="poverty">Poverty %</button>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <label class="panel-label">Legend</label>
+          <div id="legend" class="legend">
+            <div class="legend-row"><span class="swatch" style="background:#67000d"></span>Critical (75–100)</div>
+            <div class="legend-row"><span class="swatch" style="background:#d73027"></span>High (55–74)</div>
+            <div class="legend-row"><span class="swatch" style="background:#fc8d59"></span>Moderate (35–54)</div>
+            <div class="legend-row"><span class="swatch" style="background:#fee090"></span>Low (0–34)</div>
+            <div class="legend-row"><span class="swatch" style="background:#cccccc"></span>No Data</div>
+          </div>
+        </div>
+
+        <!-- County detail card (shown on click) -->
+        <div id="county-card" class="county-card hidden">
+          <div class="card-header">
+            <h3 id="card-name"></h3>
+            <span id="card-tier" class="tier-badge"></span>
+          </div>
+          <div class="bvi-display">
+            <div class="bvi-number" id="card-bvi"></div>
+            <div class="bvi-label">BVI Score</div>
+            <div class="bvi-rank" id="card-rank"></div>
+          </div>
+          <div class="card-components">
+            <div class="component-bar">
+              <span>Grid Reliability</span>
+              <div class="bar-track"><div class="bar-fill grid-bar" id="bar-grid"></div></div>
+              <span id="val-grid" class="bar-val"></span>
+            </div>
+            <div class="component-bar">
+              <span>Hazard Exposure</span>
+              <div class="bar-track"><div class="bar-fill hazard-bar" id="bar-hazard"></div></div>
+              <span id="val-hazard" class="bar-val"></span>
+            </div>
+            <div class="component-bar">
+              <span>FEMA Risk</span>
+              <div class="bar-track"><div class="bar-fill fema-bar" id="bar-fema"></div></div>
+              <span id="val-fema" class="bar-val"></span>
+            </div>
+            <div class="component-bar">
+              <span>Elderly Population</span>
+              <div class="bar-track"><div class="bar-fill elderly-bar" id="bar-elderly"></div></div>
+              <span id="val-elderly" class="bar-val"></span>
+            </div>
+            <div class="component-bar">
+              <span>Poverty Rate</span>
+              <div class="bar-track"><div class="bar-fill poverty-bar" id="bar-poverty"></div></div>
+              <span id="val-poverty" class="bar-val"></span>
+            </div>
+          </div>
+          <div class="card-stats">
+            <div class="stat"><span class="stat-label">Avg SAIDI</span><span id="stat-saidi" class="stat-val"></span></div>
+            <div class="stat"><span class="stat-label">Elderly</span><span id="stat-elderly" class="stat-val"></span></div>
+            <div class="stat"><span class="stat-label">Poverty</span><span id="stat-poverty" class="stat-val"></span></div>
+          </div>
+          <canvas id="saidi-sparkline" height="60"></canvas>
+        </div>
+
+        <div class="panel-section summary-stats" id="summary-stats">
+          <label class="panel-label">National Summary</label>
+          <div class="stat-grid">
+            <div class="summary-stat"><div class="ss-num" id="ss-critical">–</div><div class="ss-lab">Critical</div></div>
+            <div class="summary-stat"><div class="ss-num" id="ss-high">–</div><div class="ss-lab">High Risk</div></div>
+            <div class="summary-stat"><div class="ss-num" id="ss-moderate">–</div><div class="ss-lab">Moderate</div></div>
+            <div class="summary-stat"><div class="ss-num" id="ss-low">–</div><div class="ss-lab">Low Risk</div></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Map -->
+      <div id="map" class="map-container"></div>
+    </div>
+  </section>
+
+  <!-- ── TEXAS VIEW ── -->
+  <section id="view-texas" class="view">
+    <div class="map-layout">
+      <aside class="side-panel">
+        <div class="panel-section">
+          <h3 class="panel-title">Texas Deep Dive</h3>
+          <p class="panel-desc">Texas operates on the isolated ERCOT grid, making it uniquely vulnerable. Winter Storm Uri (Feb 2021) caused 246+ deaths and $195B in economic damage.</p>
+        </div>
+        <div class="panel-section">
+          <label class="panel-label">Layers</label>
+          <div class="toggle-list">
+            <label class="toggle-item"><input type="checkbox" id="tog-bvi" checked /> BVI Choropleth</label>
+            <label class="toggle-item"><input type="checkbox" id="tog-plants" checked /> Power Plants</label>
+            <label class="toggle-item"><input type="checkbox" id="tog-uri" /> Uri Outage Footprint</label>
+          </div>
+        </div>
+        <div class="panel-section">
+          <label class="panel-label">Plant Type Filter</label>
+          <div id="plant-legend" class="plant-legend"></div>
+        </div>
+        <div id="texas-card" class="county-card hidden">
+          <h3 id="tx-card-name" class="card-county-name"></h3>
+          <div class="bvi-display">
+            <div class="bvi-number" id="tx-card-bvi"></div>
+            <div class="bvi-label">BVI Score</div>
+          </div>
+        </div>
+      </aside>
+      <div id="map-texas" class="map-container"></div>
+    </div>
+  </section>
+
+  <!-- ── RANKINGS VIEW ── -->
+  <section id="view-rankings" class="view">
+    <div class="rankings-layout">
+      <div class="rankings-header">
+        <h2>Top 100 Most Vulnerable Counties</h2>
+        <p>Ranked by Blackout Vulnerability Index — combination of grid reliability history, extreme weather exposure, FEMA hazard risk, elderly population, and poverty rate.</p>
+        <div class="filter-row">
+          <input id="rank-filter" type="text" placeholder="Filter by county or state..." />
+          <select id="rank-state">
+            <option value="">All States</option>
+          </select>
+          <select id="rank-tier">
+            <option value="">All Tiers</option>
+            <option value="Critical">Critical</option>
+            <option value="High">High</option>
+            <option value="Moderate">Moderate</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="rankings-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>County</th>
+              <th>State</th>
+              <th>BVI Score</th>
+              <th>Tier</th>
+              <th>Grid Score</th>
+              <th>Hazard</th>
+              <th>Elderly %</th>
+              <th>Poverty %</th>
+              <th>Avg SAIDI</th>
+            </tr>
+          </thead>
+          <tbody id="rankings-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ══════════════ TOOLTIP ══════════════ -->
+<div id="map-tooltip" class="map-tooltip hidden"></div>
+
+<!-- ══════════════ FOOTER ══════════════ -->
+<footer>
+  <div class="footer-inner">
+    <span>Data: EIA-861 (2020–2022) · FEMA NRI v1.20 · Census ACS 5-Year · EIA-860 · Census TIGER</span>
+    <span>Blackout Vulnerability Index = 30% Grid + 25% Hazard + 20% FEMA NRI + 15% Elderly + 10% Poverty</span>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
